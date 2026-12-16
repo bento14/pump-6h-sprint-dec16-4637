@@ -30,10 +30,17 @@ const P = {
   dipStakeSol: 0.10, // dip-buy stake before the reserve cap
   churnSol: 0.0108, // just over the 0.01 SOL round-trip minimum
   churnHoldSlots: 120, // hold churn coins briefly for drift, then exit
-  churnTarget: 24, // distinct round-tripped coins to aim for (bar is 20)
+  churnTarget: 22, // distinct round-tripped coins to aim for (bar is 20;
+  // variant E: raising the target 24->32 cost 0.0059 SOL in churn fees on
+  // dev, ~0.0007 SOL per extra coin, so a 2-coin buffer over the bar keeps
+  // guardrail headroom while paying for fewer fee-only round trips; the
+  // urgent floor below still forces churn until 22 are done late-window)
   churnDoneBySlot: 38000, // elapsed slot by which pacing wants the target met
   sleeveStopSlot: 47000, // no new sleeve entries after this elapsed slot
-  lossBrakeSol: -0.35, // halt new sleeve entries below this session PnL
+  lossBrakeSol: -0.22, // halt new sleeve entries below this session PnL
+  // (tightened from -0.35: stress copies median -0.02 SOL and the prize
+  // needs net PnL > 0, so capping sleeve bleed earlier protects the
+  // guardrail-churn-only downside; churn itself is never braked)
 };
 
 const SOL = Number(LAMPORTS_PER_SOL);
@@ -204,7 +211,11 @@ function entries(state: BotState, slot: number, orders: OrderInput[]): void {
   const sleevesAllowed = elapsed < P.sleeveStopSlot && realizedSol > P.lossBrakeSol;
   // After a solid profit, halve sleeve stakes: a prize needs PnL > 0, so
   // protecting a banked gain beats chasing the same variance.
-  const stakeScale = realizedSol > 0.4 ? 0.5 : 1;
+  // Threshold lowered 0.4 -> 0.12 in revision: dev net was only +0.044 SOL
+  // and stress median negative, so 0.4 would almost never arm; 0.12 arms
+  // after one solid sleeve win while the 1%-of-reserve cap (variant B)
+  // still binds small-reserve entries either way.
+  const stakeScale = realizedSol > 0.12 ? 0.5 : 1;
 
   interface Cand { mint: string; score: number; sleeve: Held['sleeve']; stake: number; slip: number }
   const cands: Cand[] = [];
